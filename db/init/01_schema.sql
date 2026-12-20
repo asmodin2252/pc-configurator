@@ -104,3 +104,28 @@ CREATE TABLE order_items (
         FOREIGN KEY (component_id) REFERENCES components (id)
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- РГР. Журнал змін (аудит): хто, коли і що змінив.
+CREATE TABLE audit_log (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT          NULL,
+    username   VARCHAR(100) NOT NULL,
+    action     VARCHAR(10)  NOT NULL,
+    entity     VARCHAR(50)  NOT NULL,
+    record_id  VARCHAR(100) NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_audit_action CHECK (action IN ('create', 'update', 'delete')),
+    CONSTRAINT fk_audit_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- РГР. Індекси для частих запитів (пошук, звіти, зовнішні ключі).
+CREATE INDEX idx_components_category     ON components (category_id);
+CREATE INDEX idx_components_manufacturer ON components (manufacturer_id);
+CREATE INDEX idx_components_price        ON components (price);
+CREATE INDEX idx_orders_user             ON orders (user_id);
+CREATE INDEX idx_orders_date             ON orders (order_date);
+CREATE INDEX idx_order_items_component   ON order_items (component_id);
+CREATE INDEX idx_builds_user             ON builds (user_id);
+CREATE INDEX idx_audit_created           ON audit_log (created_at);
