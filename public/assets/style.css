@@ -26,3 +26,11 @@ form.inline { display: inline; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .card { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 14px; text-decoration: none; color: #222; }
 .card b { font-size: 26px; display: block; color: #5b54c7; }
+
+/* РГР: панель автентифікації, ролі, звіти */
+.authbar { background: #1f1c33; color: #cfc9ef; padding: 6px 16px; display: flex; justify-content: flex-end; gap: 14px; align-items: center; font-size: 14px; }
+.authbar a { color: #fff; text-decoration: none; background: #4b4780; padding: 3px 10px; border-radius: 4px; }
+.authbar a:hover { background: #5b54c7; }
+.note { color: #666; font-size: 14px; background: #f3f1fb; border-left: 3px solid #8d89c9; padding: 8px 12px; border-radius: 0 4px 4px 0; }
+main h2 { font-size: 20px; margin-top: 26px; }
+.toolbar label { font-size: 14px; }

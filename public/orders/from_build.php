@@ -2,6 +2,8 @@
 require __DIR__ . '/../../src/crud.php';
 require __DIR__ . '/../../src/order_service.php';
 
+require_role('admin');
+
 $options = fk_options([
     'from'  => 'builds b JOIN users u ON u.id = b.user_id',
     'id'    => 'b.id',
@@ -18,6 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         try {
             $orderId = create_order_from_build(db(), (int) $buildId);
+            audit('create', 'orders', (string) $orderId);
             flash('ok', 'Замовлення №' . $orderId . ' створено, залишки на складі оновлено.');
             redirect('index.php');
         } catch (RuntimeException $e) {

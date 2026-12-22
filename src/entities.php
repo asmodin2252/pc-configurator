@@ -172,11 +172,32 @@ function entities(): array
     ];
 }
 
+// Ролі доступу за сутностями: що можна переглядати і хто може редагувати.
+// user — лише перегляд; content_manager — редагує каталог; admin — усе.
+function entity_roles(): array
+{
+    return [
+        'manufacturers'    => ['view' => 'user', 'edit' => 'content_manager'],
+        'categories'       => ['view' => 'user', 'edit' => 'content_manager'],
+        'components'       => ['view' => 'user', 'edit' => 'content_manager'],
+        'specs'            => ['view' => 'user', 'edit' => 'content_manager'],
+        'builds'           => ['view' => 'user', 'edit' => 'content_manager'],
+        'build_components' => ['view' => 'user', 'edit' => 'content_manager'],
+        'orders'           => ['view' => 'user', 'edit' => 'admin'],
+        'order_items'      => ['view' => 'user', 'edit' => 'admin'],
+        'users'            => ['view' => 'admin', 'edit' => 'admin'],
+    ];
+}
+
 function entity(string $key): array
 {
     $all = entities();
     if (!isset($all[$key])) {
         abort(404, 'Розділ не знайдено');
     }
-    return $all[$key];
+    $e = $all[$key];
+    $roles = entity_roles()[$key] ?? ['view' => 'user', 'edit' => 'content_manager'];
+    $e['view_role'] = $roles['view'];
+    $e['edit_role'] = $roles['edit'];
+    return $e;
 }

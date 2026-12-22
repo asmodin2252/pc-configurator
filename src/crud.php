@@ -5,10 +5,53 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/entities.php';
+require_once __DIR__ . '/auth.php';
 
 function column_of(string $name, array $field): string
 {
     return $field['column'] ?? $name;
+}
+
+// Роль, потрібна для редагування цієї сутності (за замовчуванням — контент-менеджер).
+function edit_role(array $entity): string
+{
+    return $entity['edit_role'] ?? 'content_manager';
+}
+
+// Чи може поточний користувач редагувати цю сутність.
+function can_edit(array $entity): bool
+{
+    return role_at_least(edit_role($entity));
+}
+
+// Запис у журнал змін (аудит): хто, коли і що змінив.
+function audit(string $action, string $entityKey, string $recordId): void
+{
+    $u = current_user();
+    try {
+        db()->prepare(
+            'INSERT INTO audit_log (user_id, username, action, entity, record_id) VALUES (?, ?, ?, ?, ?)'
+        )->execute([$u['id'] ?? null, $u['name'] ?? 'система', $action, $entityKey, $recordId]);
+    } catch (PDOException $ex) {
+        error_log('audit: ' . $ex->getMessage());
+    }
+}
+
+// Текстовий ідентифікатор щойно зміненого запису (для журналу).
+function record_id_for(array $e, array $data, bool $isEdit, array $pkValues): string
+{
+    if ($isEdit) {
+        return implode(', ', $pkValues);
+    }
+    // Один автоінкрементний ключ, якого немає серед полів форми -> беремо lastInsertId.
+    if (count($e['pk']) === 1 && !array_key_exists($e['pk'][0], $e['fields'])) {
+        return (string) db()->lastInsertId();
+    }
+    $parts = [];
+    foreach ($e['pk'] as $col) {
+        $parts[] = (string) ($data[$col] ?? '');
+    }
+    return implode(', ', $parts);
 }
 
 function pk_from(array $entity, mixed $source): ?array
@@ -208,6 +251,8 @@ function store(array $entity, array $data, bool $isEdit, array $pkValues): void
 function crud_index(string $key): void
 {
     $e = entity($key);
+    require_role($e['view_role'] ?? 'user');
+    $editable = can_edit($e);
     $q = trim((string) ($_GET['q'] ?? ''));
     $page = max(1, (int) ($_GET['page'] ?? 1));
     $perPage = 10;
@@ -250,16 +295,25 @@ function crud_index(string $key): void
         echo '<form method="get"><input type="text" name="q" value="' . h($q) . '" placeholder="Пошук…"> ';
         echo '<button type="submit">Знайти</button></form>';
     }
-    echo '<a class="btn" href="form.php">+ Додати</a>';
+    if ($editable) {
+        echo '<a class="btn" href="form.php">+ Додати</a>';
+    }
     echo '<span>Знайдено записів: ' . $total . '</span></div>';
+    if (!$editable) {
+        echo '<p class="note">Ви маєте доступ лише для перегляду. Редагування доступне ролі «'
+            . h(ROLE_LABELS[edit_role($e)] ?? edit_role($e)) . '».</p>';
+    }
 
     echo '<table><tr>';
     foreach ($e['columns'] as $label) {
         echo '<th>' . h($label) . '</th>';
     }
-    echo '<th>Дії</th></tr>';
+    if ($editable) {
+        echo '<th>Дії</th>';
+    }
+    echo '</tr>';
     if (!$rows) {
-        echo '<tr><td colspan="' . (count($e['columns']) + 1) . '">Записів немає.</td></tr>';
+        echo '<tr><td colspan="' . (count($e['columns']) + ($editable ? 1 : 0)) . '">Записів немає.</td></tr>';
     }
     foreach ($rows as $row) {
         $pkValues = [];
@@ -270,13 +324,16 @@ function crud_index(string $key): void
         foreach ($e['columns'] as $col => $label) {
             echo '<td>' . ($row[$col] === null ? '—' : h($row[$col])) . '</td>';
         }
-        echo '<td><a class="btn light" href="form.php?' . h(http_build_query(['pk' => $pkValues])) . '">Редагувати</a> ';
-        echo '<form class="inline" method="post" action="delete.php" onsubmit="return confirm(\'Видалити запис?\')">';
-        echo csrf_field();
-        foreach ($pkValues as $col => $value) {
-            echo '<input type="hidden" name="pk[' . h($col) . ']" value="' . h($value) . '">';
+        if ($editable) {
+            echo '<td><a class="btn light" href="form.php?' . h(http_build_query(['pk' => $pkValues])) . '">Редагувати</a> ';
+            echo '<form class="inline" method="post" action="delete.php" onsubmit="return confirm(\'Видалити запис?\')">';
+            echo csrf_field();
+            foreach ($pkValues as $col => $value) {
+                echo '<input type="hidden" name="pk[' . h($col) . ']" value="' . h($value) . '">';
+            }
+            echo '<button class="danger" type="submit">Видалити</button></form></td>';
         }
-        echo '<button class="danger" type="submit">Видалити</button></form></td></tr>';
+        echo '</tr>';
     }
     echo '</table>';
 
@@ -297,6 +354,7 @@ function crud_index(string $key): void
 function crud_form(string $key): void
 {
     $e = entity($key);
+    require_role(edit_role($e));
     $isEdit = isset($_GET['pk']);
     $row = null;
     $pkValues = [];
@@ -317,6 +375,7 @@ function crud_form(string $key): void
         if (!$errors) {
             try {
                 store($e, $data, $isEdit, $pkValues);
+                audit($isEdit ? 'update' : 'create', $key, record_id_for($e, $data, $isEdit, $pkValues));
                 flash('ok', $isEdit ? 'Зміни збережено.' : 'Запис додано.');
                 redirect('index.php');
             } catch (PDOException $ex) {
@@ -379,6 +438,7 @@ function crud_delete(string $key): void
     }
     csrf_check();
     $e = entity($key);
+    require_role(edit_role($e));
     $pkValues = pk_from($e, $_POST['pk'] ?? null);
     if ($pkValues === null) {
         abort(400, 'Некоректний запит.');
@@ -391,6 +451,7 @@ function crud_delete(string $key): void
         if ($st->rowCount() === 0) {
             flash('err', 'Запис не знайдено — можливо, його вже видалено.');
         } else {
+            audit('delete', $key, implode(', ', $pkValues));
             flash('ok', 'Запис видалено.');
         }
     } catch (PDOException $ex) {
